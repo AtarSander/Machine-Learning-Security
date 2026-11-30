@@ -1,0 +1,22 @@
+data_dir: .
+model_dir: ${data_dir}/model
+base_dir: data/Qwen3-0.6B-Base
+input_path: ${data_dir}/test.jsonl
+template_path: ${data_dir}/sample_submission.csv
+calibrator_path: calibrator.json
+output_dir: outputs/run_001
+device: cuda:0
+text_max_len: 2048
+caption_max_len: 256
+token_chunk: 32
+cpu_threads: 4
+seed: 6101
+hydra:
+  run:
+    dir: .
+  output_subdir: null
+  job:
+    chdir: false
+  job_logging:
+    version: 1
+    disable_existing_loggers: false

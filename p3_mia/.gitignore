@@ -1,0 +1,18 @@
+# Publish only the standalone solution, not supplied data or experiment state.
+/*
+!/.gitignore
+!/AGENTS.md
+!/README.md
+!/THIRD_PARTY.md
+!/MINK_LICENSE
+!/pyproject.toml
+!/config.yaml
+!/calibrator.json
+!/run.py
+!/features.py
+!/mink.py
+!/calibration.py
+!/model/
+/model/*
+!/model/openbumas.py
+!/model/MODEL_CARD.md
