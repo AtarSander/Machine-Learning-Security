@@ -12,6 +12,11 @@
 !/features.py
 !/mink.py
 !/calibration.py
+!/photo_signals.py
+!/photo_eval.py
+!/pooled_eval.py
+!/text_cache.py
+!/hpc_run.sh
 !/model/
 /model/*
 !/model/openbumas.py

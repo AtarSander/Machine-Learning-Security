@@ -79,6 +79,136 @@ identical, or describe full-known refit performance as heldout validation.
 The proposed iterative dataset-inference/record-MIA elimination method remains
 an untested idea. No shadow models or connector-only detector were used.
 
+## Photo improvement work (from 2026-12-01, in progress)
+
+Not yet part of the submission. New files only (whitelisted in `.gitignore`);
+the solution files above are unchanged. Methodology is kept as in the
+submission: FP32, eager attention, TF32 off, the team's text extraction as is.
+
+- `photo_signals.py`: signals for every photo (known + test), cached in
+  `cache/photo_signals.json` (gitignored). T = BUMAS-mini, B = original
+  Qwen3-0.6B-Base. Per-token log-probs: `img` = T, image + caption (S3 format);
+  `rank` = rank of each true token under T|image; `noimg` = T, same template with
+  the 49 image-pad tokens dropped; `gray` = T with a uniform mid-gray image;
+  `base` = B, caption + EOT only (one token fewer: the first caption token has no
+  context). Scalars: `aug` = NLL_T with the image flipped, 90%-centre-cropped, or
+  shifted by 8 px (half a patch); `other` = NLL_T of the caption with 5 other
+  images (same photographer, or random web photos); `neigh_t`/`neigh_b` = NLL of
+  4 edited captions (drop one word / swap two adjacent words) under T with the own
+  image and under B caption-only; `grad` = gradient norms of the caption loss
+  w.r.t. connector weights, LLM weights and the 49 image embeddings;
+  `image_norm` = mean connector-output norm. L_img agrees with the team's
+  `photo_features` to 3e-3 on Apple MPS (run-to-run noise there); about 2 s/photo
+  on MPS. The first round's hybrid H (B's LLM + T's connector) is no longer
+  computed (see step 1).
+- `photo_eval.py`: team metric `tpr_at` (TPR at FPR<=5%, thresholds take whole
+  tie groups; checked against a loop version on random tied data), OOF logistic
+  regression with the team's folds (5, grouped by source, seed 4101), ~24 scalar
+  features from the cache (image gains, pairing contrast, edit deltas raw and
+  B-calibrated, top-1/log-rank, second-half loss, zlib-normalised loss,
+  augmentation deltas, log gradient norms, top-k T-vs-B diffs). Reports per-record
+  TPR per feature and combined, and the photographer layer: flag + each feature
+  centred within its photographer (direction from labels, so optimistic) and
+  OOF-by-photographer LR on a core set / all centred features. The steps 1-4 code
+  was removed after its results were recorded below. Results for the new signals
+  pending a GPU run.
+- `text_cache.py`: runs the submission's own `run.extract_features` with
+  `config.yaml` on all known + test texts and caches `cache/text_features.json`.
+  A faster variant (bigger lm_head chunks) was tried and dropped to keep the
+  methodology unchanged; on Apple MPS the full text run takes about 4-5 h.
+- `pooled_eval.py`: step 5. Pooled TPR over all known records: per-category
+  midrank vs probability, current vs new photo scoring, and pushing sources
+  without known members to the bottom (photographers, or all multi-record types).
+  Smoke-tested only; needs both caches.
+- `hpc_run.sh`: SLURM/bash runner (`bash hpc_run.sh setup` once on a login node,
+  then `sbatch hpc_run.sh`; `TEXT=1` adds `text_cache.py` and `pooled_eval.py`).
+  Uses `uv run --with scikit-learn`, offline on compute nodes; results go to
+  `cache/` and `results/`. Requested explicitly by the user despite the scope
+  note above about experiment infrastructure.
+
+Membership is decided per source:
+
+- photographer, writer, research group: the same 60 sources are in known and
+  test (14 test records each). In known, 12 sources have members, exactly 6 of 14
+  each; the other 48 (40 with 8 known records, 8 with 14) have none.
+- podcast: the same 40 sources; 8 have members, exactly 4 of 9 each.
+- web photo, forum post: one record per source; test sources are disjoint.
+
+So roughly 2,270 test records come from sources with no known members.
+
+Known photographers, TPR@5%FPR: caption loss 20.8%; member-source flag with
+random order inside flagged sources 28.8%; flag + raw caption loss 36.1%;
+flag + caption loss minus the source's mean over its known photos 55.6%.
+Label-free check on test: ranking the 60 photographers by mean test caption loss
+puts the 12 known-member photographers at ranks 1,2,3,4,7,8,9,12,21,24,25,46,
+so the same sources very likely carry the test members. It cannot show that the
+other 48 have no test members.
+
+Task README (training-stage section, as shared by the user): no rule on how
+known.jsonl may be used, and no restriction on source-level reasoning. The task
+is framed as an audit for data owners (writers, research groups, podcasts,
+photographers, plus single-record forum/web authors), which matches per-source
+membership. The README's data section states that known.jsonl carries `member`
+labels and that owner collections (writer, research group, podcast,
+photographer) have records in both known and test under the same `source`
+value; forum/web records each have their own source. So using known labels per
+source in test is by design and allowed. Not stated: that a source with no
+known members has none in test; pushing such sources down rests on observation.
+Source features are kept switchable. Relevant training facts: S2 trained only the connector, on
+public photos; S3 trained connector + LLM on public and OpenBUMAS photos, each
+seen exactly once, loss on the caption only; S1 texts were seen once, packed into
+2048-token chunks. Since T's connector was co-trained with T's LLM in S3, it does
+not fit B's LLM, which explains why H fails as a reference (step 1).
+
+### Steps 1-4 results (known, TPR@5%FPR, OOF by source)
+
+Step 1. Recomputed L_img matches the earlier caption-loss values (mean abs diff
+0.001, max 0.017). The hybrid H fails its sanity check: mean L_hyb 5.171 >
+mean L_base 5.106, so T's connector output does not help B's LLM; H is dropped
+from the combination. Member/nonmember means on known:
+
+| quantity | photographer mem / non | web mem / non |
+|---|---|---|
+| L_img | 3.374 / 3.663 | 3.268 / 3.440 |
+| L_noimg | 3.868 / 4.078 | 4.540 / 4.666 |
+| L_gray | 3.514 / 3.773 | 3.782 / 3.944 |
+| L_base | 5.073 / 5.029 | 5.117 / 5.180 |
+| L_hyb | 5.319 / 5.273 | 5.102 / 5.109 |
+
+Step 2 (single features each through a 1-feature LR, GroupKFold(5) by source;
+combination = L_img, L_gray, L_base, log length, top-k noimg-vs-base diffs; no H.
+The current photo_eval.py uses the team's shuffled folds instead, so reruns can
+differ by fold noise):
+
+| score | photographer | web photo |
+|---|---|---|
+| -L_img (current submission) | 0.208 | 0.137 |
+| best single: L_img (pg), L_img (web) | 0.222 | 0.137 |
+| top30 T-image vs H-image diff (H, excluded) | 0.278 | 0.114 |
+| per-category combination | 0.292 | 0.149 |
+| joint model + category feature | 0.278 | 0.145 |
+
+Gains without source information are small (+8 pts photographer, +1 web).
+
+Step 3 (photographers; s = per-category combination, OOF):
+s alone 0.292; (a) flag + -L_img minus source mean over all known photos 0.556;
+flag + s minus source mean 0.444; flag + z of -L_img vs known nonmembers 0.514;
+(b) flag + z of s 0.417; (c) (b) + within-photographer rank 0.444. The learned
+cross-source s ranks worse inside a photographer than raw caption loss, and z on
+7-8 nonmembers is noisier than centering on all 14 photos. (a) stays best.
+On average 3.2 of each member photographer's 6 members land in its top 6 by s.
+Known has 14 photos for 20 photographers and 8 for 40; test has 14 for all 60.
+
+Step 4: one-sided Welch test of test s vs known-nonmember s per photographer,
+Bonferroni x60: nothing significant (best: a known-member photographer, raw
+p=0.0013, corrected 0.076). Raw p<0.05 for only 2/12 known-member photographers
+vs 9/48 clean ones, so the per-photographer test has no useful power; the test
+flagged set stays the 12 known-member photographers. Using OOF instead of
+full-fit s for the known side changes nothing. Yet across sources the signal is
+clear: member photographers' test photos average L_img 3.369, like their known
+members (3.374) and below their known nonmembers (3.524); clean photographers
+are at 3.69 in both splits.
+
 ## Maintenance
 
 Use uv, Hydra configuration and the existing typed functions. Keep changes
