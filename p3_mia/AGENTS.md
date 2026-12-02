@@ -209,6 +209,47 @@ clear: member photographers' test photos average L_img 3.369, like their known
 members (3.374) and below their known nonmembers (3.524); clean photographers
 are at 3.69 in both splits.
 
+### Cluster run of the new photo signals and step 5 (reported 2026-12-02)
+
+Run by a teammate with `hpc_run.sh` (`TEXT=1`); only `evaluation.txt/.csv` came
+back, not the caches. Baselines reproduce the local numbers exactly (raw -L_img
+0.208/0.137, flag + centred L_img 0.556), so the GPU run matches the local
+methodology. All numbers are known-set TPR@5%FPR, OOF by source unless noted.
+
+New per-photo signals: none beats plain caption loss. Pairing contrast
+(`pair` 0.028/0.043), caption edits (`neigh` 0.028/0.047, `neigh_ref`
+0.111/0.039) and image changes (`aug_*` 0.03-0.08) are at or below chance;
+best others: `logrank` 0.153/0.129, `grad_llm` 0.153/0.078, `zlib` 0.222/0.118
+(photographer/web). Combination of all: 0.292 photographer (L_img alone 0.222),
+0.110 web (worse than raw 0.137). Photographer layer: no centred feature beats
+centred L_img (0.556); LR on core centred 0.514, on all centred 0.444.
+Conclusion: memorization of a once-seen pair shows only in the caption loss;
+the new signals are dropped.
+
+Step 5 (pooled over all 5000 known records; text = team features + per-category
+LR, logistic only, folds seed 4101):
+
+| photo scoring | pushed down | midrank | probability |
+|---|---|---|---|
+| current | nothing | 0.477 | 0.513 |
+| current | photographers | 0.487 | 0.517 |
+| current | all multi-record | 0.507 | 0.522 |
+| new (photographer flag + centred L_img; web LR combo) | nothing | 0.503 | 0.531 |
+| new | photographers | 0.503 | 0.531 |
+| new | all multi-record | 0.528 | 0.539 |
+
+Current/midrank (0.477) reproduces the team's joint OOF (0.473). Text only:
+midrank 0.686, probability 0.727 (team: 0.666 with nested selection). Gains:
+probability scale +3.6, photographer layer +1.8, pushing down writer/research/
+podcast sources without known members +0.8 (0.477 -> 0.539). "new/photographers"
+equals "new/nothing" because the new photographer score already ranks unflagged
+photographers last. Caveats (also in the run's header): source flags come from
+all known labels and assume test sources follow the same pattern; midrank
+references include evaluated nonmembers. Proposed step-7 pipeline (awaiting
+approval): probability scale for every category, photographer layer, push-down
+of all multi-record sources without known members, web photos unchanged
+(raw caption loss as a 1-feature LR probability).
+
 ## Maintenance
 
 Use uv, Hydra configuration and the existing typed functions. Keep changes
