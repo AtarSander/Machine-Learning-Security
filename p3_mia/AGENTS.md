@@ -21,26 +21,41 @@ No platform submission or new compute is implied by editing this folder.
 - `mink.py`: Min-K%++ standardizes each observed next-token log probability by
   the vocabulary distribution's mean and standard deviation. Average the lowest
   floor(0.7 * number_of_scored_tokens) values. No epsilon or invalid-token dropping.
-- `calibration.py` and `calibrator.json`: four text features, in order:
-  Reference-based MIA (base mean NLL minus target mean NLL), Min-K%++ at 70%,
-  log(1+used input tokens), and base mean NLL. A separate StandardScaler + logistic
-  regression is fitted for each text category (forum, writer, podcast, research).
-  Parameters: C=1, lbfgs, max_iter=2000, no class weighting. The checked-in artifact
-  contains the full-known fitted parameters; inference does not refit them.
-  Photos use negative conditional caption NLL, separately for photographer and
-  web photo. Every category maps raw scores to its known-nonmember empirical
-  midrank: (count_less + 0.5*count_equal)/N. Preserve ties and saturation at 0/1;
-  these scores are not membership probabilities. No cross-category weights.
+- `calibration.py` and `calibrator.json` (schema 2, since 2026-12-02): four text
+  features, in order: Reference-based MIA (base mean NLL minus target mean NLL),
+  Min-K%++ at 70%, log(1+used input tokens), and base mean NLL. A separate
+  StandardScaler + logistic regression per text category (forum, writer, podcast,
+  research); C=1, lbfgs, max_iter=2000, no class weighting; the team's full-known
+  fits, unchanged. Photos: web photo = logistic regression on -caption NLL;
+  photographer = logistic regression on [flag, flag * (-NLL minus the mean -NLL of
+  the same photographer's photos being scored)], where flag = the photographer has
+  members in known. All categories are combined on this probability scale (the
+  per-category nonmember midrank is no longer used). Records of photographer,
+  writer, research group and podcast sources without known members (stored in
+  `member_sources`) are pushed below everything else: score = p/2 for them,
+  0.5 + p/2 otherwise; unflagged photographers are ordered by their caption loss.
+  Scores are a ranking, not membership probabilities. `features.py` records carry
+  `source` for this.
+- `fit_calibrator.py`: rebuilds `calibrator.json` from `data/known.jsonl` and the
+  caches (keeps the text models, refits the two photo models, stores member
+  sources) and checks known resubstitution pooled TPR (0.553 vs OOF 0.549).
 
 Known contains 3186 text records (506 members/2680 nonmembers) and 1814 photo
 records (327/1487). Test contains 3270 texts and 1730 photos. Runtime should not
 hardcode those counts. No test labels are available. The user reported **0.654**
 on test for the final submission; public/private split is unspecified and this
-is user feedback, not an independently verified metric.
+is user feedback, not an independently verified metric. That submission used
+the schema-1 calibrator (per-category midrank, no source information).
 Original final CSV SHA256:
 `e8e91bc7c1a210a79385970a8181c40f6be5649588611b775b4057b2c6ecb10a`.
-Frozen calibrator SHA256:
+Schema-1 calibrator SHA256:
 `349efaac6952c97df2b32a1730cf134cd42a9c3dd00a73e99ffef001f70ba0f8`.
+New submission (2026-12-02, schema-2 calibrator, scored from cached test
+features, not yet uploaded): `outputs/run_002/scores.csv`, SHA256
+`d92e7c418f6ce09939c82812b925a9040c36ac72405d2679c2da4e5ad5295400`; calibrator
+SHA256 `3b7ad1215d8c1a71ac8f2fee6a233d01ef470f39604d9fe482aa9e25d48db3aa`.
+2,272 test records pushed down, 168 flagged photographer photos, no tied scores.
+Known-set expectation: pooled TPR 0.549 OOF vs 0.477 for the schema-1 pipeline.
 
 ## What has been tested (through 2026-11-30)
 
@@ -245,10 +260,60 @@ podcast sources without known members +0.8 (0.477 -> 0.539). "new/photographers"
 equals "new/nothing" because the new photographer score already ranks unflagged
 photographers last. Caveats (also in the run's header): source flags come from
 all known labels and assume test sources follow the same pattern; midrank
-references include evaluated nonmembers. Proposed step-7 pipeline (awaiting
-approval): probability scale for every category, photographer layer, push-down
+references include evaluated nonmembers. Step-7 pipeline (approved and implemented
+2026-12-02, see Current solution): probability scale for every category, photographer layer, push-down
 of all multi-record sources without known members, web photos unchanged
-(raw caption loss as a 1-feature LR probability).
+(raw caption loss as a 1-feature LR probability). With the caches copied back
+(the text cache holds only id/kind/source_type and the four model features),
+the table above reproduces exactly, and the proposed pipeline itself scores
+0.549 pooled (0.526 without push-down), above the 7-feature web variant (0.539).
+
+### Test result of the schema-2 submission: FAILED (2026-12-02)
+
+`outputs/run_002/scores.csv` scored **0.414** TPR@5%FPR on test (previous
+submission 0.654) and does not beat the baseline on the private part. Cause:
+the push-down. Test membership per source does not follow known. Label-free
+check with the frozen per-record models (share of test records above the 95th
+percentile of known nonmembers; ~5% means no members):
+
+| category | sources without known members: known -> test | sources with known members: known -> test |
+|---|---|---|
+| writer | 2.3% -> 16.1% | 45.8% -> 86.9% |
+| research group | 3.5% -> 14.7% | 45.2% -> 82.7% |
+| podcast | 2.7% -> 18.0% | 52.8% -> 95.3% |
+| photographer | 3.7% -> 5.1% | 16.1% -> 29.2% |
+
+Per source the text signal is bimodal (0 or 10-14 of 14 test records above the
+threshold), and the member-heavy test sources are exactly the sources with the
+larger `n_known` in `sources.csv` (14; 9 for podcasts): all 12 (8 podcasts) with
+known members plus the 8 writers, 8 research groups and 6 podcasts that have
+none in known. Small sources (8 / 5 known records) look clean in test. So the
+22 big text sources without known members, roughly 250 test members, were all
+pushed to the bottom. Known could not show this: those sources have no members
+in known. Photographers differ: test mean caption loss is 3.369 for the 12
+known-member photographers (known members 3.37), but 3.751 for the 8 big
+photographers without known members and 3.649 for the 40 small ones, i.e. no
+visible members outside the 12. Lesson: never transfer known per-source labels
+to test without a label-free test check; the step-4 result (9/48 clean
+photographers with raw p<0.05 vs ~2.4 expected) was an early warning that was
+misread as low test power.
+
+### Source comparison for text categories (2026-12-02, not adopted)
+
+Tested whether ranking writer/research/podcast texts inside member sources
+relative to their source's mean helps, as it did for photographers. Known OOF,
+probability scale, push-down on, web = caption loss (the shipped setup).
+Per-category TPR (writer/research/podcast) and pooled:
+
+| variant | writer | research | podcast | pooled |
+|---|---|---|---|---|
+| current: team text model | 0.875 | 0.944 | 0.969 | 0.549 |
+| LR on [flag, flag * (model logit - source mean)] | 0.931 | 0.931 | 0.969 | 0.551 |
+| LR on [flag, flag * (4 features - source means)] | 0.944 | 0.931 | 0.969 | 0.552 |
+
+With the push-down the text model already finds 88-97% of these members; the
+pooled change (+0.2-0.3, about 2-3 of 833 members) is within fold noise and
+would mean refitting the team's text models, so it was not adopted.
 
 ## Maintenance
 

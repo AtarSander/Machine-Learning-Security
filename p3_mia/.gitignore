@@ -16,6 +16,7 @@
 !/photo_eval.py
 !/pooled_eval.py
 !/text_cache.py
+!/fit_calibrator.py
 !/hpc_run.sh
 !/model/
 /model/*
