@@ -17,6 +17,7 @@
 !/pooled_eval.py
 !/text_cache.py
 !/fit_calibrator.py
+!/score_cached.py
 !/hpc_run.sh
 !/model/
 /model/*

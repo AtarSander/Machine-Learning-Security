@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "text": {
     "schema_version": 1,
     "features": [
@@ -87,7 +87,8 @@
             "threshold": 0.4506108922326354,
             "auc": 0.8844567099567099
           }
-        }
+        },
+        "member_threshold": 0.45298708081262967
       },
       "podcast": {
         "method": "calibrated",
@@ -146,7 +147,8 @@
             "threshold": 0.2459781453809146,
             "auc": 0.994140625
           }
-        }
+        },
+        "member_threshold": 0.15422404564747086
       },
       "research group": {
         "method": "calibrated",
@@ -205,7 +207,8 @@
             "threshold": 0.33610598514750784,
             "auc": 0.9726167929292929
           }
-        }
+        },
+        "member_threshold": 0.24735276665942668
       },
       "writer": {
         "method": "calibrated",
@@ -264,7 +267,8 @@
             "threshold": 0.2584476271371997,
             "auc": 0.9646201599326599
           }
-        }
+        },
+        "member_threshold": 0.22014895367107468
       }
     },
     "sklearn_version": "1.8.0",
@@ -309,58 +313,33 @@
       }
     }
   },
-  "calibration": "Per-category logistic P(member) on one scale; multi-record sources without known members pushed below the rest (p/2 vs 0.5 + p/2). Not probabilities after push-down.",
-  "validation_reference": "Known source-OOF pooled TPR 0.549 at FPR<=5% (exploratory: source flags from known labels; current solution 0.477 under the same evaluation).",
-  "member_sources": [
-    "Aachal Aggarwal",
-    "Ankica Hini\u0107",
-    "Anna Maria Szpara",
-    "Braford Centre for Bat Migration",
-    "Caius Mazilescu",
-    "Callum Goddard",
-    "Carina Fasching",
-    "Cathy Duffy",
-    "Common Kitchen Podcast",
-    "Doukanano Centre for Soil Carbon",
-    "Fungal Networks Unit, University of Blolhaven",
-    "Housing Cooperatives Lab, Gorow University",
-    "Ibrahim Verkade",
-    "Jasmani Prayoga",
-    "Kordula Wilms",
-    "Lara Novak",
-    "Low Platform",
-    "Map & Platform",
-    "Mari Takala",
-    "Medieval Manuscripts Group, Desfield Institute of Technology",
-    "Micha\u0142 Kozieja",
-    "Migrant Domestic Work Group, Blourton Institute of Technology",
-    "Milka Rajn",
-    "Mirko Malipiero",
-    "Nade\u017eda Teder",
-    "Nosford Centre for Food Banks",
-    "Paper Signal Podcast",
-    "Prudencia Escudero",
-    "P\u00e9n\u00e9lope Trottier",
-    "Refugee Resettlement Group, Plorornness Institute of Technology",
-    "Robert Olausson",
-    "Rosalia Enr\u00edquez",
-    "Seagrass Restoration Group, Pograsova Institute of Technology",
-    "Sigrid S\u00e6ther",
-    "Slidaness Centre for Language Revitalisation",
-    "Speran\u021ba Dochioiu",
-    "Static & Harbour",
-    "Stig Bolin",
-    "The Late Kitchen",
-    "The Open Workshop",
-    "The Plirnfield Porch",
-    "Urban Heat Islands Lab, Shueni University",
-    "Wildfire Smoke Unit, University of Seibrarova",
-    "\u0130\u00e7imbike Bilgin"
-  ],
+  "calibration": "Per-category logistic P(member) on one scale. Writer/research/podcast sources are flagged when >= min_records of their scored records exceed member_threshold; unflagged ones are ranked below the rest (p/2 vs 0.5 + p/2). Photographers: flag from known members, no push-down. Not probabilities.",
+  "validation_reference": "Schema 2 (push-down by known-member sources) scored 0.414 on test vs 0.654 before. Known cannot validate source handling (test sources differ); no known estimate given.",
   "push_down_source_types": [
-    "photographer",
     "writer",
     "research group",
     "podcast"
-  ]
+  ],
+  "flagged_photographers": [
+    "Anna Maria Szpara",
+    "Caius Mazilescu",
+    "Carina Fasching",
+    "Cathy Duffy",
+    "Jasmani Prayoga",
+    "Kordula Wilms",
+    "Mari Takala",
+    "Mirko Malipiero",
+    "Rosalia Enr\u00edquez",
+    "Sigrid S\u00e6ther",
+    "Stig Bolin",
+    "\u0130\u00e7imbike Bilgin"
+  ],
+  "source_detection": {
+    "types": [
+      "writer",
+      "research group",
+      "podcast"
+    ],
+    "min_records": 4
+  }
 }

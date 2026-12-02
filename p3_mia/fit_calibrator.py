@@ -1,21 +1,24 @@
-"""Refit calibrator.json for the pooled probability scale (step 7 of the photo work).
+"""Refit calibrator.json: the team's text models plus source handling (see calibration.py and AGENTS.md).
 
-Keeps the team's text models unchanged, fits the two photo models on all known photos, and stores which
-multi-record sources have members in known. Needs data/known.jsonl, cache/photo_signals.json and
-cache/text_features.json. The caption loss of a photo is the mean of its cached per-token losses under
-T given the image, i.e. the `nll` that features.photo_features computes.
+Keeps the team's text models unchanged and adds, per text category, `member_threshold` = the 95th
+percentile of known nonmembers' probabilities, used to flag writer / research group / podcast sources
+from the scored records themselves. Fits the two photo models on all known photos and stores the
+photographers with members in known. Needs data/known.jsonl, data/test.jsonl, cache/photo_signals.json
+and cache/text_features.json. A photo's caption loss is the mean of its cached per-token losses under T
+given the image, i.e. the `nll` that features.photo_features computes.
 """
 
+import collections
 import json
 
 import numpy as np
 from sklearn.linear_model import LogisticRegression
 from sklearn.preprocessing import StandardScaler
 
-from calibration import calibrated, photographer_inputs
-from photo_eval import tpr_at
+from calibration import calibrated, detected_sources, photographer_inputs, probability
 
-PUSH_DOWN = ["photographer", "writer", "research group", "podcast"]  # sources shared by known and test
+DETECTED = ["writer", "research group", "podcast"]  # sources flagged from test scores, not known labels
+MIN_RECORDS = 4  # test sources have 0-1 or 6+ records above the threshold
 
 
 def fit(X, y):
@@ -36,11 +39,15 @@ def cached_features(rows):
 if __name__ == "__main__":
     known = {r["id"]: r for r in map(json.loads, open("data/known.jsonl"))}
     features = cached_features(known)
-    members = sorted({r["source"] for r in known.values() if r["member"] and r["source_type"] in PUSH_DOWN})
+    photographers = sorted({r["source"] for r in known.values() if r["member"] and r["source_type"] == "photographer"})
+    assert len(photographers) == 12
 
     bundle = json.load(open("calibrator.json"))
-    for group in bundle["text"]["groups"].values():
+    for ty, group in bundle["text"]["groups"].items():
         group.pop("nonmember_scores", None)
+        nonmembers = [r for r in features if r["source_type"] == ty and not r["member"]]
+        group["member_threshold"] = float(np.quantile(probability(
+            [[r[k] for k in bundle["text"]["features"]] for r in nonmembers], group), 0.95))
     bundle["text"]["output"] = "P(member) from the frozen logistic model; combined in calibration.py."
     web = [r for r in features if r["source_type"] == "web photo"]
     pg = [r for r in features if r["source_type"] == "photographer"]
@@ -48,21 +55,33 @@ if __name__ == "__main__":
         "method": "web photo: LR on -caption NLL; photographer: LR on [flag, flag * (-NLL minus photographer mean)]",
         "max_len": 256,
         "groups": {
-            "photographer": fit(photographer_inputs(pg, set(members)), [r["member"] for r in pg]),
+            "photographer": fit(photographer_inputs(pg, set(photographers)), [r["member"] for r in pg]),
             "web photo": fit([[-r["nll"]] for r in web], [r["member"] for r in web]),
         },
     }
-    bundle["member_sources"] = members
-    bundle["push_down_source_types"] = PUSH_DOWN
-    bundle["schema_version"] = 2
-    bundle["calibration"] = ("Per-category logistic P(member) on one scale; multi-record sources without known "
-                             "members pushed below the rest (p/2 vs 0.5 + p/2). Not probabilities after push-down.")
-    bundle["validation_reference"] = ("Known source-OOF pooled TPR 0.549 at FPR<=5% (exploratory: source flags "
-                                      "from known labels; current solution 0.477 under the same evaluation).")
+    for key in ["member_sources", "flagged_sources"]:
+        bundle.pop(key, None)
+    bundle["flagged_photographers"] = photographers
+    bundle["source_detection"] = {"types": DETECTED, "min_records": MIN_RECORDS}
+    bundle["push_down_source_types"] = DETECTED
+    bundle["schema_version"] = 3
+    bundle["calibration"] = ("Per-category logistic P(member) on one scale. Writer/research/podcast sources are "
+                             "flagged when >= min_records of their scored records exceed member_threshold; unflagged "
+                             "ones are ranked below the rest (p/2 vs 0.5 + p/2). Photographers: flag from known members, "
+                             "no push-down. Not probabilities.")
+    bundle["validation_reference"] = ("Schema 2 (push-down by known-member sources) scored 0.414 on test vs 0.654 before. "
+                                      "Known cannot validate source handling (test sources differ); no known estimate given.")
 
-    scores = {s["id"]: s["score"] for s in calibrated(features, bundle)}
-    resubstitution = tpr_at([scores[r["id"]] for r in features], [r["member"] for r in features])
-    print(f"known resubstitution pooled TPR@5%FPR: {resubstitution:.3f} (OOF estimate 0.549)")
-    assert resubstitution >= 0.54, "refit calibrator does not reproduce the evaluated pipeline"
+    # Self-check on test: the detection must find the clean split seen in AGENTS.md.
+    test = {r["id"]: r for r in map(json.loads, open("data/test.jsonl"))}
+    tf = cached_features(test)
+    for ty in DETECTED:
+        g = [r for r in tf if r["source_type"] == ty]
+        group = bundle["text"]["groups"][ty]
+        p = probability([[r[k] for k in bundle["text"]["features"]] for r in g], group)
+        above = collections.Counter(r["source"] for r, x in zip(g, p) if x > group["member_threshold"])
+        flagged = detected_sources(g, p, group["member_threshold"], MIN_RECORDS)
+        middle = sorted(n for n in above.values() if 2 <= n < 6)
+        print(f"test {ty}: {len(flagged)} of {len({r['source'] for r in g})} sources flagged; counts in 2-5: {middle}")
     json.dump(bundle, open("calibrator.json", "w"), indent=2)
-    print(f"wrote calibrator.json: {len(members)} member sources, photo groups refit")
+    print(f"wrote calibrator.json ({len(photographers)} flagged photographers)")

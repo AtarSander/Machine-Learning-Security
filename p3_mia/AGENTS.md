@@ -21,7 +21,8 @@ No platform submission or new compute is implied by editing this folder.
 - `mink.py`: Min-K%++ standardizes each observed next-token log probability by
   the vocabulary distribution's mean and standard deviation. Average the lowest
   floor(0.7 * number_of_scored_tokens) values. No epsilon or invalid-token dropping.
-- `calibration.py` and `calibrator.json` (schema 2, since 2026-12-02): four text
+- `calibration.py` and `calibrator.json` (schema 3 since 2026-12-02; the source
+  handling described here is schema 2, superseded, see "Schema 3" below): four text
   features, in order: Reference-based MIA (base mean NLL minus target mean NLL),
   Min-K%++ at 70%, log(1+used input tokens), and base mean NLL. A separate
   StandardScaler + logistic regression per text category (forum, writer, podcast,
@@ -283,20 +284,54 @@ percentile of known nonmembers; ~5% means no members):
 | podcast | 2.7% -> 18.0% | 52.8% -> 95.3% |
 | photographer | 3.7% -> 5.1% | 16.1% -> 29.2% |
 
-Per source the text signal is bimodal (0 or 10-14 of 14 test records above the
-threshold), and the member-heavy test sources are exactly the sources with the
-larger `n_known` in `sources.csv` (14; 9 for podcasts): all 12 (8 podcasts) with
-known members plus the 8 writers, 8 research groups and 6 podcasts that have
-none in known. Small sources (8 / 5 known records) look clean in test. So the
-22 big text sources without known members, roughly 250 test members, were all
-pushed to the bottom. Known could not show this: those sources have no members
-in known. Photographers differ: test mean caption loss is 3.369 for the 12
-known-member photographers (known members 3.37), but 3.751 for the 8 big
-photographers without known members and 3.649 for the 40 small ones, i.e. no
-visible members outside the 12. Lesson: never transfer known per-source labels
+Per source the text signal is bimodal (0-1 or 6-14 test records above the
+threshold). The member-heavy test sources are all 12 (8 podcasts) with known
+members plus 8 writers, 8 research groups and 6 podcasts that have none in
+known, and those 22 are SMALL sources (n_known 8, or 5 for podcasts). The 8 / 8 /
+6 big sources without known members look clean in test. (A first reading
+matched the 22 to the big sources by count alone; checking by name showed they
+are small ones.) So roughly 250 test members were pushed to the bottom. Known
+could not show this: those sources have no members in known. Photographers:
+test mean caption loss is 3.369 for the 12 known-member photographers (known
+members 3.37), 3.751 for the 8 big others and 3.649 for the 40 small ones; per
+photographer, about 9 small ones show test-vs-known loss drops (+0.18 to +0.42)
+as large as the known-member ones, so hidden members are possible there, but
+caption loss is too weak to identify them. Lesson: never transfer known per-source labels
 to test without a label-free test check; the step-4 result (9/48 clean
 photographers with raw p<0.05 vs ~2.4 expected) was an early warning that was
 misread as low test power.
+
+### Schema 3: source flags from test scores (2026-12-02, uploaded: 0.642)
+
+Test result of `outputs/run_003/scores.csv`: **0.642** TPR@5%FPR, beats the
+baseline on the private part, but stays below the schema-1 submission (0.654).
+So the probability scale and photographer layer, both positive on known, did not
+help on test together (the gap may be noise). The only change with direct test
+evidence is the label-free text push-down; a natural next test is the schema-1
+pipeline plus only that push-down.
+
+`calibration.py` / `fit_calibrator.py` now flag writer, research group and
+podcast sources from the scored records themselves, without labels: a source is
+flagged when at least 4 of its records score above its category's
+`member_threshold` (95th percentile of known nonmembers under the frozen team
+model). On test this flags 20 / 20 / 14 sources with no source in the 2-5 range.
+Unflagged sources of those three types are pushed down. Photographers: the 12
+known-member photographers keep the photographer layer; the other 48 are scored
+by caption loss with the web-photo model and NOT pushed down (hidden members
+possible). Known cannot validate any of this, so no known estimate is given.
+`score_cached.py OUT [--no-push-down]` writes a submission from the caches.
+
+- `outputs/run_003/scores.csv` (with push-down), SHA256
+  `6a54979b47641a6e3bbea8b02eb4e39b0c2049c87da007cbd19a3f8b5222e768`.
+- `outputs/run_004/scores.csv` (no push-down), SHA256
+  `b2c3f42afe1668c4d54625fee60fdeda71019026bda6b6ec63ccedfa8c6dd2f3`.
+- calibrator SHA256 `fa6ae121453139fb405abe9f7a216f591cf9057e71d9f33faee625f7f5e1f065`.
+
+The two rankings are nearly identical (the team text model already scores
+undetected sources low); the 272 records of member-heavy small text sources now
+rank at median 365 instead of 2864. Compared with the 0.654 submission, the
+remaining changes are the probability scale across categories and the
+photographer layer.
 
 ### Source comparison for text categories (2026-12-02, not adopted)
 
