@@ -21,25 +21,28 @@ No platform submission or new compute is implied by editing this folder.
 - `mink.py`: Min-K%++ standardizes each observed next-token log probability by
   the vocabulary distribution's mean and standard deviation. Average the lowest
   floor(0.7 * number_of_scored_tokens) values. No epsilon or invalid-token dropping.
-- `calibration.py` and `calibrator.json` (schema 3 since 2026-12-02; the source
-  handling described here is schema 2, superseded, see "Schema 3" below): four text
-  features, in order: Reference-based MIA (base mean NLL minus target mean NLL),
-  Min-K%++ at 70%, log(1+used input tokens), and base mean NLL. A separate
+- `calibration.py` and `calibrator.json`: the 0.654 submission's calibrator
+  (schema 1, restored from commit d58c2ed on 2026-12-02) plus one change. Four
+  text features, in order: Reference-based MIA (base mean NLL minus target mean
+  NLL), Min-K%++ at 70%, log(1+used input tokens), and base mean NLL. A separate
   StandardScaler + logistic regression per text category (forum, writer, podcast,
-  research); C=1, lbfgs, max_iter=2000, no class weighting; the team's full-known
-  fits, unchanged. Photos: web photo = logistic regression on -caption NLL;
-  photographer = logistic regression on [flag, flag * (-NLL minus the mean -NLL of
-  the same photographer's photos being scored)], where flag = the photographer has
-  members in known. All categories are combined on this probability scale (the
-  per-category nonmember midrank is no longer used). Records of photographer,
-  writer, research group and podcast sources without known members (stored in
-  `member_sources`) are pushed below everything else: score = p/2 for them,
-  0.5 + p/2 otherwise; unflagged photographers are ordered by their caption loss.
-  Scores are a ranking, not membership probabilities. `features.py` records carry
-  `source` for this.
-- `fit_calibrator.py`: rebuilds `calibrator.json` from `data/known.jsonl` and the
-  caches (keeps the text models, refits the two photo models, stores member
-  sources) and checks known resubstitution pooled TPR (0.553 vs OOF 0.549).
+  research); C=1, lbfgs, max_iter=2000, no class weighting; full-known fits.
+  Change: the forum model uses a 5th feature, `zlib_ratio` (Carlini et al. 2021:
+  target mean NLL * used tokens / zlib bytes of the stripped text), via a
+  per-group `features` list; the other groups keep the four. Photos use negative
+  conditional caption NLL, separately for photographer and web photo. Every
+  category maps raw scores to its known-nonmember empirical midrank:
+  (count_less + 0.5*count_equal)/N, which produces ties (about 1,680 distinct
+  test scores); these are not membership probabilities. The checked-in
+  calibrator uses no source information. Optional: a `flagged_sources` list in
+  the photographer group adds 1 to those photographers' scores (run_006).
+- `fit_calibrator.py [--flag-photographers]`: refits only the forum model with
+  `zlib_ratio` from the caches (`nonmember_scores` = its probabilities on known
+  forum nonmembers, as for the team's models); the flag option adds the 12
+  known-member photographers. `score_cached.py OUT` writes a submission from the
+  caches. Both run_005 (default) and run_006 (flag) reproduce byte-for-byte.
+  The schema-2/3 source handling (runs 002-004) is superseded; its code is in
+  commit d617815 and copied in `outputs/run_003/`.
 
 Known contains 3186 text records (506 members/2680 nonmembers) and 1814 photo
 records (327/1487). Test contains 3270 texts and 1730 photos. Runtime should not
@@ -51,12 +54,29 @@ Original final CSV SHA256:
 `e8e91bc7c1a210a79385970a8181c40f6be5649588611b775b4057b2c6ecb10a`.
 Schema-1 calibrator SHA256:
 `349efaac6952c97df2b32a1730cf134cd42a9c3dd00a73e99ffef001f70ba0f8`.
-New submission (2026-12-02, schema-2 calibrator, scored from cached test
-features, not yet uploaded): `outputs/run_002/scores.csv`, SHA256
-`d92e7c418f6ce09939c82812b925a9040c36ac72405d2679c2da4e5ad5295400`; calibrator
-SHA256 `3b7ad1215d8c1a71ac8f2fee6a233d01ef470f39604d9fe482aa9e25d48db3aa`.
-2,272 test records pushed down, 168 flagged photographer photos, no tied scores.
-Known-set expectation: pooled TPR 0.549 OOF vs 0.477 for the schema-1 pipeline.
+Test scores so far: schema 1 0.654; run_002 (schema 2) 0.414; run_003
+(schema 3) 0.642; run_005 (schema 1 + forum zlib) **0.654**, beats the
+baseline on the private part, same as schema 1: the forum zlib gain seen on
+known (+0.028 forum TPR, about +0.5-1 pooled) is not visible on test.
+Best scored submission and the checked-in calibrator (2026-12-02):
+`outputs/run_005/scores.csv` = schema 1 + forum zlib, SHA256
+`6aa92815faa1c34df32d5eb3dfef217e6333ba7e905f9941b823b0a5fa921a60`; calibrator
+SHA256 `438440894dfb6aaf0ebe267f5a264bcf57287da2dbfcdf65c3fc53d677186af0`.
+Next candidate (not yet uploaded): `outputs/run_006/scores.csv` =
+run_005 + the 168 test photos of the 12 photographers with members in known
+ranked above all records (`flagged_sources` in the photographer group; score =
+midrank + 1, so their order is kept). In run_005 these photos sat at median
+rank 1,485 (51 in the top 1,000). Label-free estimates of their member share:
+~100% from mean caption loss (3.369 vs known members 3.374), ~92% from the
+share above the known-nonmember 95th percentile (29.2% in test vs ~31% for
+known members, 5% for nonmembers). Only those 168 scores differ from run_005.
+SHA256 `c80eb5ca33bc383072be2bfa5bbadbbe1e9ad9640ced5977d3c32cdd0d6919d4`;
+calibrator `fd882841f7e32fa9b96366618f75177682edf106e781a493d17efcda0692f746`.
+Rebuilding schema 1 from the caches is not byte-identical to the original CSV
+(the photo cache recomputes caption NLL without 32-token head chunking; the
+original CSV is not in the repo, so rankings could not be compared). Against
+that rebuild, run_005 changes only forum scores (1,229 of 1,270 records; rank
+correlation 0.994 within forum).
 
 ## What has been tested (through 2026-11-30)
 
@@ -95,11 +115,15 @@ identical, or describe full-known refit performance as heldout validation.
 The proposed iterative dataset-inference/record-MIA elimination method remains
 an untested idea. No shadow models or connector-only detector were used.
 
-## Photo improvement work (from 2026-12-01, in progress)
+## Photo improvement work (2026-12-01 to 2026-12-02, paused)
 
-Not yet part of the submission. New files only (whitelisted in `.gitignore`);
-the solution files above are unchanged. Methodology is kept as in the
-submission: FP32, eager attention, TF32 off, the team's text extraction as is.
+Status when paused: best test score 0.654 (schema 1 and run_005). Source
+handling via known labels failed on test (0.414); test-based text flags with
+the probability scale and photographer layer gave 0.642; zlib for forum gave no
+visible change. Untested: run_006 (photographer block on top) and an
+image-aware reference model (see "Blind baseline on images" below). The
+experiment files below are whitelisted in `.gitignore`. Methodology is kept as
+in the submission: FP32, eager attention, TF32 off, the team's extraction.
 
 - `photo_signals.py`: signals for every photo (known + test), cached in
   `cache/photo_signals.json` (gitignored). T = BUMAS-mini, B = original
@@ -332,6 +356,46 @@ undetected sources low); the 272 records of member-heavy small text sources now
 rank at median 365 instead of 2864. Compared with the 0.654 submission, the
 remaining changes are the probability scale across categories and the
 photographer layer.
+
+### Member share inside the flagged test blocks (2026-12-02)
+
+Label-free estimate, share = (block mean - known nonmember mean) / (known
+member mean - known nonmember mean) on the frozen model score (text: logit of
+the team model; photographers: -caption NLL vs the same photographers' known
+nonmembers): writer 280 records ~98%, research group 280 ~100%, podcast 112
+~97%, the 12 flagged photographers 168 ~100%. So about 830 test records,
+almost all members. Next idea (untested): rank these blocks above everything,
+then forum/web/other photographers, then undetected text sources; drop the
+within-photographer comparison for the 12 (it ranks members below members).
+Rough estimate from means, not a count.
+
+### Ideas from the course reading list (2026-12-02)
+
+- CDI / Kowalczuk-style dataset inference for photographers (combine all cached
+  photo signals in one LR, Welch t-test of test photos vs the photographer's
+  known nonmembers, OOF scores on the known side). Positive control, the 12
+  known-member photographers (~100% members in test): raw p<0.05 for 7/12
+  (caption loss alone 4/12), 0/12 after Bonferroni x60. Other 48: 6 raw hits,
+  0 after correction. Too weak to identify hidden member photographers; keep
+  not pushing them down.
+- zlib ratio (Carlini et al. 2021) = target mean NLL * used tokens / zlib bytes
+  of the stripped text, as a 5th text feature. Known OOF TPR: forum 0.585 ->
+  0.603; writer, research group, podcast unchanged (0.833, 0.875, 0.969); zlib
+  alone 0.19-0.51. Forum gain over 10 fold seeds: mean +0.028, positive in 10/10.
+  Not yet adopted; needs `zlib_ratio` in features.py and a refit forum model.
+
+### Blind baseline on images (Das et al. 2024), 2026-12-02
+
+Mean-pooled SigLIP image embeddings (768) or connector outputs (1024) of known
+photos, logistic regression, OOF by source over 5 fold seeds: web photo 0.063 /
+0.067, photographer 0.075 / 0.081 TPR@5%FPR, near chance. Image content alone
+does not predict membership (caption BoW was also near chance), so the photo
+signal must come from the model's fit to each caption-image pair. Next
+literature idea (not built): an image-aware reference = base Qwen frozen + a
+fresh connector trained S2-style on known nonmember photos only, cross-fitted
+for known nonmembers; score = reference caption loss - target caption loss
+(Watson 2022, Mireshghallah 2022, Fu et al. 2024); optionally several
+references for offline LiRA / RMIA.
 
 ### Source comparison for text categories (2026-12-02, not adopted)
 

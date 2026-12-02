@@ -14,8 +14,6 @@ Provide the original task data under `data_dir` (default: current directory):
 The supplied `model/openbumas.py` is unchanged.
 
 The included `calibrator.json` was fitted on all available known records
-(`fit_calibrator.py` rebuilds it from `data/known.jsonl` and the feature caches).
-Scores combine per-category logistic models on one scale and use each record's
-`source`: sources with no members in known are ranked last.
+(the forum model is refit with a zlib-ratio feature by `fit_calibrator.py`).
 The command writes `scores.csv` and extracted `features.json` to `outputs/run_001`.
 Use a new `output_dir` for each run. No training or platform upload is performed.

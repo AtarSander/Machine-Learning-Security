@@ -1,6 +1,7 @@
 """Feature extraction with the task's original tokenization and model."""
 
 import math
+import zlib
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 import numpy as np
@@ -113,6 +114,11 @@ def text_features(
     return result
 
 
+def zlib_ratio(text: str, target_mean_nll: float, used_tokens: int) -> float:
+    """Total target NLL over zlib-compressed bytes of the text (Carlini et al. 2021)."""
+    return target_mean_nll * used_tokens / len(zlib.compress(text.strip().encode()))
+
+
 def join_text(rows: List[Dict], target: List[Dict], base: List[Dict]) -> List[Dict]:
     return [
         dict(
@@ -126,6 +132,7 @@ def join_text(rows: List[Dict], target: List[Dict], base: List[Dict]) -> List[Di
             target_mean_nll=t["mean_nll"],
             base_mean_nll=b["mean_nll"],
             used_tokens=t["used_tokens"],
+            zlib_ratio=zlib_ratio(r["text"], t["mean_nll"], t["used_tokens"]),
         )
         for r, t, b in zip(rows, target, base)
     ]
