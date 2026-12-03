@@ -27,9 +27,6 @@ def calibrated(rows: List[Dict], bundle: Dict) -> List[Dict]:
                 np.searchsorted(reference, values, side="left")
                 + np.searchsorted(reference, values, side="right")
             ) / (2 * len(reference))
-            if "flagged_sources" in group:  # photographers whose test photos look almost all member: rank first
-                flagged = set(group["flagged_sources"])
-                ranks = ranks + np.array([r["source"] in flagged for r in selected])
             result.extend(
                 dict(id=r["id"], score=float(s)) for r, s in zip(selected, ranks)
             )

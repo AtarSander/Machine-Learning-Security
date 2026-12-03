@@ -1,17 +1,14 @@
 """Refit the forum-post model in calibrator.json with the zlib ratio as a 5th feature.
 
-Usage: python fit_calibrator.py [--flag-photographers]
+Usage: python fit_calibrator.py
 Everything else is the calibrator of the 0.654 submission, unchanged (this is run_005, also 0.654 on test).
---flag-photographers additionally ranks the photos of the 12 photographers with members in known above all
-other records (run_006, not scored): label-free test checks put those photos at ~92-100% members.
-The forum model is refit like the team's text models: StandardScaler + logistic regression (C=1, lbfgs, max_iter=2000) on all known forum
-posts, and `nonmember_scores` are its probabilities on the known forum nonmembers (per-category midrank).
+The forum model is refit like the team's text models: StandardScaler + logistic regression (C=1, lbfgs, max_iter=2000)
+on all known forum posts, and `nonmember_scores` are its probabilities on the known forum nonmembers (per-category midrank).
 Known OOF TPR for forum: 0.585 -> 0.603, positive over 10 fold seeds (see AGENTS.md).
 Needs data/known.jsonl, cache/photo_signals.json and cache/text_features.json.
 """
 
 import json
-import sys
 
 import numpy as np
 from sklearn.linear_model import LogisticRegression
@@ -57,10 +54,5 @@ if __name__ == "__main__":
         fitted_records=len(y),
         fitted_members=int(y.sum()),
     )
-    bundle["photo"]["groups"]["photographer"].pop("flagged_sources", None)
-    if "--flag-photographers" in sys.argv:
-        photographers = sorted({r["source"] for r in known.values() if r["member"] and r["source_type"] == "photographer"})
-        assert len(photographers) == 12
-        bundle["photo"]["groups"]["photographer"]["flagged_sources"] = photographers
     json.dump(bundle, open("calibrator.json", "w"), indent=2)
     print(f"refit forum model on {len(y)} known posts ({int(y.sum())} members); other groups unchanged")

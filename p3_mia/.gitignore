@@ -14,7 +14,7 @@
 !/calibration.py
 !/photo_signals.py
 !/photo_eval.py
-!/pooled_eval.py
+!/train_reference.py
 !/text_cache.py
 !/fit_calibrator.py
 !/score_cached.py

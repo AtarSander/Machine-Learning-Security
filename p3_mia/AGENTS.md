@@ -2,11 +2,34 @@
 
 ## Scope
 
-This folder is the standalone solution, without HPC launchers, monitoring,
-sharding, parameter sweeps or experiment bookkeeping. Preserve the original
+This folder is the standalone solution plus one photo experiment, without
+monitoring, sharding, parameter sweeps or experiment bookkeeping. The only HPC
+launcher is `hpc_run.sh`, requested by the user. Preserve the original
 `model/openbumas.py` and task formatting. Do not commit images, JSONL datasets,
 model weights, caches or generated outputs. P1 and P2 are separate projects.
 No platform submission or new compute is implied by editing this folder.
+
+## File layout and pipeline (2026-12-03)
+
+Status: the solution is run_005 (0.654 on test). The next photo experiment, a
+reference model after Watson et al. 2022, is ready to run on a GPU and has no
+results yet. Not pursued: run_006 and every source-based photo trick.
+
+Submission, from scratch on a GPU: `run.py` (with `config.yaml`) ->
+`features.py`, `mink.py` -> `calibration.py` with `calibrator.json` -> `scores.csv`.
+
+Submission, from the caches on a CPU: `photo_signals.py cache/photo_signals.json`
+and `text_cache.py` fill the caches; `fit_calibrator.py` refits the forum model in
+`calibrator.json`; `score_cached.py OUT` writes `OUT/scores.csv`. This
+reproduces run_005 byte-for-byte (rechecked 2026-12-03).
+
+Photo experiment: `train_reference.py` -> `results/reference.pt` ->
+`photo_signals.py cache/photo_ref.json --reference results/reference.pt` ->
+`photo_eval.py`. `hpc_run.sh` runs all three. Details under "Reference model for
+photos".
+
+`model/openbumas.py` is the task's file, unchanged. Not in git: `data/`,
+`images/`, model weights, `cache/`, `results/`, `outputs/`.
 
 ## Current solution
 
@@ -33,14 +56,13 @@ No platform submission or new compute is implied by editing this folder.
   conditional caption NLL, separately for photographer and web photo. Every
   category maps raw scores to its known-nonmember empirical midrank:
   (count_less + 0.5*count_equal)/N, which produces ties (about 1,680 distinct
-  test scores); these are not membership probabilities. The checked-in
-  calibrator uses no source information. Optional: a `flagged_sources` list in
-  the photographer group adds 1 to those photographers' scores (run_006).
-- `fit_calibrator.py [--flag-photographers]`: refits only the forum model with
-  `zlib_ratio` from the caches (`nonmember_scores` = its probabilities on known
-  forum nonmembers, as for the team's models); the flag option adds the 12
-  known-member photographers. `score_cached.py OUT` writes a submission from the
-  caches. Both run_005 (default) and run_006 (flag) reproduce byte-for-byte.
+  test scores); these are not membership probabilities. No source information.
+- `fit_calibrator.py`: refits only the forum model with `zlib_ratio` from the
+  caches (`nonmember_scores` = its probabilities on known forum nonmembers, as
+  for the team's models). `score_cached.py OUT` writes a submission from the
+  caches. run_005 reproduces byte-for-byte. The run_006 option (`flagged_sources`
+  in the calibrator, `--flag-photographers`) was removed on 2026-12-03; its code
+  is in commit 7b9cc23.
   The schema-2/3 source handling (runs 002-004) is superseded; its code is in
   commit d617815 and copied in `outputs/run_003/`.
 
@@ -62,7 +84,7 @@ Best scored submission and the checked-in calibrator (2026-12-02):
 `outputs/run_005/scores.csv` = schema 1 + forum zlib, SHA256
 `6aa92815faa1c34df32d5eb3dfef217e6333ba7e905f9941b823b0a5fa921a60`; calibrator
 SHA256 `438440894dfb6aaf0ebe267f5a264bcf57287da2dbfcdf65c3fc53d677186af0`.
-Next candidate (not yet uploaded): `outputs/run_006/scores.csv` =
+Not pursued, never uploaded: `outputs/run_006/scores.csv` =
 run_005 + the 168 test photos of the 12 photographers with members in known
 ranked above all records (`flagged_sources` in the photographer group; score =
 midrank + 1, so their order is kept). In run_005 these photos sat at median
@@ -115,56 +137,31 @@ identical, or describe full-known refit performance as heldout validation.
 The proposed iterative dataset-inference/record-MIA elimination method remains
 an untested idea. No shadow models or connector-only detector were used.
 
-## Photo improvement work (2026-12-01 to 2026-12-02, paused)
+## Photo improvement work (2026-12-01 to 2026-12-02, finished)
 
-Status when paused: best test score 0.654 (schema 1 and run_005). Source
-handling via known labels failed on test (0.414); test-based text flags with
-the probability scale and photographer layer gave 0.642; zlib for forum gave no
-visible change. Untested: run_006 (photographer block on top) and an
-image-aware reference model (see "Blind baseline on images" below). The
-experiment files below are whitelisted in `.gitignore`. Methodology is kept as
-in the submission: FP32, eager attention, TF32 off, the team's extraction.
+History of the experiments before the reference model. Outcome: per photo only
+the caption loss carries signal, and the source-based tricks are not pursued.
+Source handling via known labels failed on test (0.414); test-based text flags
+with the probability scale and photographer layer gave 0.642; zlib for forum
+gave no visible change. The numbers below stay valid, but most of the code that
+produced them was removed on 2026-12-03 (last version: commit 7b9cc23):
 
-- `photo_signals.py`: signals for every photo (known + test), cached in
-  `cache/photo_signals.json` (gitignored). T = BUMAS-mini, B = original
-  Qwen3-0.6B-Base. Per-token log-probs: `img` = T, image + caption (S3 format);
-  `rank` = rank of each true token under T|image; `noimg` = T, same template with
-  the 49 image-pad tokens dropped; `gray` = T with a uniform mid-gray image;
-  `base` = B, caption + EOT only (one token fewer: the first caption token has no
-  context). Scalars: `aug` = NLL_T with the image flipped, 90%-centre-cropped, or
-  shifted by 8 px (half a patch); `other` = NLL_T of the caption with 5 other
-  images (same photographer, or random web photos); `neigh_t`/`neigh_b` = NLL of
-  4 edited captions (drop one word / swap two adjacent words) under T with the own
-  image and under B caption-only; `grad` = gradient norms of the caption loss
-  w.r.t. connector weights, LLM weights and the 49 image embeddings;
-  `image_norm` = mean connector-output norm. L_img agrees with the team's
-  `photo_features` to 3e-3 on Apple MPS (run-to-run noise there); about 2 s/photo
-  on MPS. The first round's hybrid H (B's LLM + T's connector) is no longer
-  computed (see step 1).
-- `photo_eval.py`: team metric `tpr_at` (TPR at FPR<=5%, thresholds take whole
-  tie groups; checked against a loop version on random tied data), OOF logistic
-  regression with the team's folds (5, grouped by source, seed 4101), ~24 scalar
-  features from the cache (image gains, pairing contrast, edit deltas raw and
-  B-calibrated, top-1/log-rank, second-half loss, zlib-normalised loss,
-  augmentation deltas, log gradient norms, top-k T-vs-B diffs). Reports per-record
-  TPR per feature and combined, and the photographer layer: flag + each feature
-  centred within its photographer (direction from labels, so optimistic) and
-  OOF-by-photographer LR on a core set / all centred features. The steps 1-4 code
-  was removed after its results were recorded below. Results for the new signals
-  pending a GPU run.
-- `text_cache.py`: runs the submission's own `run.extract_features` with
-  `config.yaml` on all known + test texts and caches `cache/text_features.json`.
-  A faster variant (bigger lm_head chunks) was tried and dropped to keep the
-  methodology unchanged; on Apple MPS the full text run takes about 4-5 h.
-- `pooled_eval.py`: step 5. Pooled TPR over all known records: per-category
-  midrank vs probability, current vs new photo scoring, and pushing sources
-  without known members to the bottom (photographers, or all multi-record types).
-  Smoke-tested only; needs both caches.
-- `hpc_run.sh`: SLURM/bash runner (`bash hpc_run.sh setup` once on a login node,
-  then `sbatch hpc_run.sh`; `TEXT=1` adds `text_cache.py` and `pooled_eval.py`).
-  Uses `uv run --with scikit-learn`, offline on compute nodes; results go to
-  `cache/` and `results/`. Requested explicitly by the user despite the scope
-  note above about experiment infrastructure.
+- `photo_signals.py` now keeps only the per-token caption log-probs `img` (T with
+  the photo), `gray` (T with a uniform mid-gray image) and `base` (B, caption +
+  EOT only; one token fewer, the first has no context). Removed signals: `noimg`
+  (the image-pad tokens dropped), `rank`, `aug` (flip, crop, 8 px shift), `other`
+  (pairing contrast: the caption with 5 other images), `neigh_t`/`neigh_b`
+  (edited captions), `grad` (gradient norms), `image_norm`. The existing
+  `cache/photo_signals.json` still holds them; the code ignores them.
+- `photo_eval.py`: the features and reports of those signals and the photographer
+  source layer were removed. `tpr_at`, the grouped OOF logistic regression and
+  the loader stayed.
+- `pooled_eval.py` (step 5: pooled TPR, midrank vs probability, push-down) was
+  deleted, as was the unused first-round cache `cache/photo_tokens.json`.
+- `features.py`: the `source` fields were dropped; nothing used them anymore.
+- `text_cache.py` is unchanged: it runs the submission's own
+  `run.extract_features` with `config.yaml` on all known + test texts and writes
+  `cache/text_features.json`.
 
 Membership is decided per source:
 
@@ -194,7 +191,7 @@ photographer) have records in both known and test under the same `source`
 value; forum/web records each have their own source. So using known labels per
 source in test is by design and allowed. Not stated: that a source with no
 known members has none in test; pushing such sources down rests on observation.
-Source features are kept switchable. Relevant training facts: S2 trained only the connector, on
+Relevant training facts: S2 trained only the connector, on
 public photos; S3 trained connector + LLM on public and OpenBUMAS photos, each
 seen exactly once, loss on the caption only; S1 texts were seen once, packed into
 2048-token chunks. Since T's connector was co-trained with T's LLM in S3, it does
@@ -249,9 +246,9 @@ clear: member photographers' test photos average L_img 3.369, like their known
 members (3.374) and below their known nonmembers (3.524); clean photographers
 are at 3.69 in both splits.
 
-### Cluster run of the new photo signals and step 5 (reported 2026-12-02)
+### Cluster run of the new photo signals and step 5 (reported 2026-12-02; code removed)
 
-Run by a teammate with `hpc_run.sh` (`TEXT=1`); only `evaluation.txt/.csv` came
+Run by a teammate with the old `hpc_run.sh` (`TEXT=1`); only `evaluation.txt/.csv` came
 back, not the caches. Baselines reproduce the local numbers exactly (raw -L_img
 0.208/0.137, flag + centred L_img 0.556), so the GPU run matches the local
 methodology. All numbers are known-set TPR@5%FPR, OOF by source unless noted.
@@ -325,7 +322,7 @@ to test without a label-free test check; the step-4 result (9/48 clean
 photographers with raw p<0.05 vs ~2.4 expected) was an early warning that was
 misread as low test power.
 
-### Schema 3: source flags from test scores (2026-12-02, uploaded: 0.642)
+### Schema 3: source flags from test scores (2026-12-02, uploaded: 0.642; superseded, code in d617815)
 
 Test result of `outputs/run_003/scores.csv`: **0.642** TPR@5%FPR, beats the
 baseline on the private part, but stays below the schema-1 submission (0.654).
@@ -334,7 +331,7 @@ help on test together (the gap may be noise). The only change with direct test
 evidence is the label-free text push-down; a natural next test is the schema-1
 pipeline plus only that push-down.
 
-`calibration.py` / `fit_calibrator.py` now flag writer, research group and
+`calibration.py` / `fit_calibrator.py` then flagged writer, research group and
 podcast sources from the scored records themselves, without labels: a source is
 flagged when at least 4 of its records score above its category's
 `member_threshold` (95th percentile of known nonmembers under the frozen team
@@ -357,7 +354,7 @@ rank at median 365 instead of 2864. Compared with the 0.654 submission, the
 remaining changes are the probability scale across categories and the
 photographer layer.
 
-### Member share inside the flagged test blocks (2026-12-02)
+### Member share inside the flagged test blocks (2026-12-02, not pursued)
 
 Label-free estimate, share = (block mean - known nonmember mean) / (known
 member mean - known nonmember mean) on the frozen model score (text: logit of
@@ -382,7 +379,7 @@ Rough estimate from means, not a count.
   of the stripped text, as a 5th text feature. Known OOF TPR: forum 0.585 ->
   0.603; writer, research group, podcast unchanged (0.833, 0.875, 0.969); zlib
   alone 0.19-0.51. Forum gain over 10 fold seeds: mean +0.028, positive in 10/10.
-  Not yet adopted; needs `zlib_ratio` in features.py and a refit forum model.
+  Adopted for forum in run_005.
 
 ### Blind baseline on images (Das et al. 2024), 2026-12-02
 
@@ -390,12 +387,9 @@ Mean-pooled SigLIP image embeddings (768) or connector outputs (1024) of known
 photos, logistic regression, OOF by source over 5 fold seeds: web photo 0.063 /
 0.067, photographer 0.075 / 0.081 TPR@5%FPR, near chance. Image content alone
 does not predict membership (caption BoW was also near chance), so the photo
-signal must come from the model's fit to each caption-image pair. Next
-literature idea (not built): an image-aware reference = base Qwen frozen + a
-fresh connector trained S2-style on known nonmember photos only, cross-fitted
-for known nonmembers; score = reference caption loss - target caption loss
-(Watson 2022, Mireshghallah 2022, Fu et al. 2024); optionally several
-references for offline LiRA / RMIA.
+signal must come from the model's fit to each caption-image pair. This led
+to the image-aware reference in the next section, trained on public pairs instead
+of known nonmembers, so no cross-fitting is needed.
 
 ### Source comparison for text categories (2026-12-02, not adopted)
 
@@ -414,10 +408,71 @@ With the push-down the text model already finds 88-97% of these members; the
 pooled change (+0.2-0.3, about 2-3 of 833 members) is within fold noise and
 would mean refitting the team's text models, so it was not adopted.
 
+## Reference model for photos (2026-12-03, ready to run, no results yet)
+
+Idea (Watson et al. 2022): some captions are easy for any model. Subtract a
+reference loss from a model that saw no members, and what is left of T's loss is
+closer to membership. B alone is a poor reference because it does not see the
+image; the hybrid H failed because T's connector does not fit B's LLM.
+
+R = T's SigLIP 2 (never trained) + a fresh connector + B's LLM, a replica of
+stage S2. `train_reference.py` trains only the connector, loss on the caption
+only, `caption_example` format, AdamW, one pass, lr 1e-3 with 5% warmup and
+cosine decay, batch 64, gradient clipping at 1, bf16 autocast. `train(pairs,
+val_pairs, seed, out)` takes any (image path, caption) pairs, so later
+experiments (self-prompt reference after Fu et al., several seeds for LiRA/RMIA)
+can reuse it. It saves the connector weights and a loss log (`.json`).
+
+- Public data: COCO train2017 (118,287 images), first caption of each image,
+  1,000 pairs held out for the validation loss.
+- R must never see a task photo, so public images with SigLIP cosine similarity
+  >= 0.85 to any known or test photo are dropped. Calibration of 0.85: for 700
+  random COCO images the highest similarity to a task photo has median 0.70, 99th
+  percentile 0.85, maximum 0.91 (similar scene, not a copy). Altered copies of
+  200 task photos (JPEG quality 30, 90%/75% crop, flip, brightness, grayscale,
+  padding) have 5th percentile >= 0.88 and down-scaling to 150 px plus JPEG 0.84.
+  The job prints the ten closest pairs for a manual check. The task photos look
+  generated (384x384), so real overlap with COCO is unlikely.
+- `photo_signals.py --reference` scores T, B and R in one run (FP32, eager) into
+  `cache/photo_ref.json`: the keys above plus `r_img`, `r_gray`. The output path
+  is always given explicitly, so `cache/photo_signals.json` is not overwritten by
+  accident.
+- `photo_eval.py`: sanity checks (does R use the image, L_img < L_R < L_base,
+  correlation of L_R with L_img, member/nonmember means, final losses, caption
+  lengths), then TPR@5%FPR per category over 10 fold seeds for -L_img, ref_img =
+  L_R - L_img, ratio = L_img / L_R, the mean of the top 10/20/30% per-token
+  differences, gain_ref = (L_gray - L_img) - (L_R_gray - L_R) and three logistic
+  regressions. Single features are raw scores with a direction fixed in advance.
+  Report only: a Welch test of ref_img per photographer (Bonferroni x60).
+
+Found while preparing it:
+
+- `torch.manual_seed(0)` reproduces the random init of T's own connector: the
+  cosine between that init and the released weights is 0.76 / 0.92 / 0.86 / 0.92
+  (the four tensors), against about 0 for seeds 1, 2 and 42. So T's connector
+  started from seed 0. The init is drawn before any data is seen and holds no
+  member information, but a seed-0 reference is not independent of T. The default
+  is therefore seed 1; keep this in mind when choosing seeds for LiRA/RMIA.
+- On Apple MPS, SDPA attention under bf16 autocast ignores the causal mask, so
+  captions leak into their own prediction (loss 3.7 instead of 5.9 on one photo).
+  Training uses eager attention, which agrees with the FP32 scoring path to 0.02.
+- Gradient checkpointing gives the same loss and gradients and brings batch 64
+  to about 7 GB (measured on MPS; without it 30 GB was not enough).
+- COCO captions are short: median 12 tokens, against 25 for web photos and 70 for
+  photographers. R may therefore be a weak reference for the long photographer
+  captions. Check L_R against L_base first; if R is not clearly better, the next
+  thing to change is the public data (longer captions).
+
+Checked locally only by smoke tests: 9 training steps on 700 COCO images (three
+planted copies of task photos were dropped), scoring of a few photos, the
+evaluation on placeholder values for R, and a dry run of `hpc_run.sh` with
+stubbed downloads. CUDA was not tested.
+
 ## Maintenance
 
 Use uv, Hydra configuration and the existing typed functions. Keep changes
-proportional; do not reintroduce cluster paths or experiment infrastructure.
+proportional; do not reintroduce cluster paths or experiment infrastructure
+beyond `hpc_run.sh`.
 Before changing numerics, compare against saved feature/score artifacts. CPU
 replay can verify calibration without rerunning inference. This extraction does
 not constitute a new full-model end-to-end validation on CPU or GPU.
