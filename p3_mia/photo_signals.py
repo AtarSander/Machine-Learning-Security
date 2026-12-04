@@ -4,8 +4,7 @@ T = BUMAS-mini, B = original Qwen3-0.6B-Base, R = T's SigLIP 2 + the connector f
 the S3 format: 49 image tokens, then caption + EOT, scored on the caption only. B sees the caption alone. Models run as
 in the team's features.py: FP32, eager attention, on CUDA when available, else Apple MPS.
 
-python photo_signals.py cache/photo_signals.json                              # T and B, read by the submission code
-python photo_signals.py cache/photo_ref.json --reference results/reference.pt  # T, B and R, read by photo_eval.py
+python photo_signals.py cache/photo_ref.json --reference model/reference.pt   # read by fit_calibrator.py and photo_eval.py
 """
 
 import argparse

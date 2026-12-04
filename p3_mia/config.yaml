@@ -1,6 +1,7 @@
 data_dir: .
 model_dir: ${data_dir}/model
 base_dir: data/Qwen3-0.6B-Base
+reference_path: ${data_dir}/model/reference.pt
 input_path: ${data_dir}/test.jsonl
 template_path: ${data_dir}/sample_submission.csv
 calibrator_path: calibrator.json

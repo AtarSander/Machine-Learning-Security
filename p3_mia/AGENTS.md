@@ -11,22 +11,25 @@ No platform submission or new compute is implied by editing this folder.
 
 ## File layout and pipeline (2026-12-03)
 
-Status: the solution is run_005 (0.654 on test). The next photo experiment, a
-reference model after Watson et al. 2022, is ready to run on a GPU and has no
-results yet. Not pursued: run_006 and every source-based photo trick.
+Status: the solution is run_007, **0.662** on test (2026-12-04), best so far. It is
+run_005 (0.654) with photos scored against a reference model R after Watson et al.
+2022. Not pursued: run_006 and every source-based photo trick.
 
 Submission, from scratch on a GPU: `run.py` (with `config.yaml`) ->
 `features.py`, `mink.py` -> `calibration.py` with `calibrator.json` -> `scores.csv`.
 
-Submission, from the caches on a CPU: `photo_signals.py cache/photo_signals.json`
-and `text_cache.py` fill the caches; `fit_calibrator.py` refits the forum model in
-`calibrator.json`; `score_cached.py OUT` writes `OUT/scores.csv`. This
-reproduces run_005 byte-for-byte (rechecked 2026-12-03).
+It needs R's connector, `model/reference.pt` (`reference_path` in the config).
 
-Photo experiment: `train_reference.py` -> `results/reference.pt` ->
-`photo_signals.py cache/photo_ref.json --reference results/reference.pt` ->
-`photo_eval.py`. `hpc_run.sh` runs all three. Details under "Reference model for
-photos".
+Submission, from the caches on a CPU: `photo_signals.py cache/photo_ref.json
+--reference model/reference.pt` and `text_cache.py` fill the caches;
+`fit_calibrator.py` refits the forum model and the photo nonmember scores in
+`calibrator.json`; `score_cached.py OUT` writes `OUT/scores.csv`. This reproduces
+the uploaded run_007 byte-for-byte. run_005 is reproduced by commit 5ea122a.
+`cache/photo_signals.json` (T and B only) is no longer read.
+
+R: `train_reference.py` -> `results/reference.pt` (copied to `model/`), then
+`photo_signals.py` and `photo_eval.py`. `hpc_run.sh` runs all three. Details under
+"Reference model for photos".
 
 `model/openbumas.py` is the task's file, unchanged. Not in git: `data/`,
 `images/`, model weights, `cache/`, `results/`, `outputs/`.
@@ -52,15 +55,18 @@ photos".
   research); C=1, lbfgs, max_iter=2000, no class weighting; full-known fits.
   Change: the forum model uses a 5th feature, `zlib_ratio` (Carlini et al. 2021:
   target mean NLL * used tokens / zlib bytes of the stripped text), via a
-  per-group `features` list; the other groups keep the four. Photos use negative
-  conditional caption NLL, separately for photographer and web photo. Every
+  per-group `features` list; the other groups keep the four. Photos use
+  -L_img / L_R, target caption NLL over R's caption NLL on the same photo
+  (run_007; -L_img alone up to run_005), separately for photographer and web
+  photo. Every
   category maps raw scores to its known-nonmember empirical midrank:
   (count_less + 0.5*count_equal)/N, which produces ties (about 1,680 distinct
   test scores); these are not membership probabilities. No source information.
-- `fit_calibrator.py`: refits only the forum model with `zlib_ratio` from the
-  caches (`nonmember_scores` = its probabilities on known forum nonmembers, as
-  for the team's models). `score_cached.py OUT` writes a submission from the
-  caches. run_005 reproduces byte-for-byte. The run_006 option (`flagged_sources`
+- `fit_calibrator.py`: refits the forum model with `zlib_ratio` from the caches
+  (`nonmember_scores` = its probabilities on known forum nonmembers, as for the
+  team's models) and sets the photo `nonmember_scores` to the known nonmembers'
+  -L_img / L_R. `score_cached.py OUT` writes a submission from the caches. The
+  run_006 option (`flagged_sources`
   in the calibrator, `--flag-photographers`) was removed on 2026-12-03; its code
   is in commit 7b9cc23.
   The schema-2/3 source handling (runs 002-004) is superseded; its code is in
@@ -80,8 +86,9 @@ Test scores so far: schema 1 0.654; run_002 (schema 2) 0.414; run_003
 (schema 3) 0.642; run_005 (schema 1 + forum zlib) **0.654**, beats the
 baseline on the private part, same as schema 1: the forum zlib gain seen on
 known (+0.028 forum TPR, about +0.5-1 pooled) is not visible on test.
-Best scored submission and the checked-in calibrator (2026-12-02):
-`outputs/run_005/scores.csv` = schema 1 + forum zlib, SHA256
+run_007 (photos by -L_img / L_R) **0.662**, beats the baseline on the private part:
+best scored submission and the checked-in calibrator, see "run_007" below.
+Previous best (2026-12-02): `outputs/run_005/scores.csv` = schema 1 + forum zlib, SHA256
 `6aa92815faa1c34df32d5eb3dfef217e6333ba7e905f9941b823b0a5fa921a60`; calibrator
 SHA256 `438440894dfb6aaf0ebe267f5a264bcf57287da2dbfcdf65c3fc53d677186af0`.
 Not pursued, never uploaded: `outputs/run_006/scores.csv` =
@@ -408,7 +415,7 @@ With the push-down the text model already finds 88-97% of these members; the
 pooled change (+0.2-0.3, about 2-3 of 833 members) is within fold noise and
 would mean refitting the team's text models, so it was not adopted.
 
-## Reference model for photos (2026-12-03, ready to run, no results yet)
+## Reference model for photos (built 2026-12-03, run 2026-12-04)
 
 Idea (Watson et al. 2022): some captions are easy for any model. Subtract a
 reference loss from a model that saw no members, and what is left of T's loss is
@@ -466,7 +473,77 @@ Found while preparing it:
 Checked locally only by smoke tests: 9 training steps on 700 COCO images (three
 planted copies of task photos were dropped), scoring of a few photos, the
 evaluation on placeholder values for R, and a dry run of `hpc_run.sh` with
-stubbed downloads. CUDA was not tested.
+stubbed downloads. The full run on a CUDA GPU followed on 2026-12-04.
+
+### Results (2026-12-04)
+
+Files: `cache/photo_ref.json`, `cache/reference.json` (loss log),
+`model/reference.pt`, `outputs/photo_eval.txt`, `outputs/known-comparison.csv`.
+`photo_eval.py cache/photo_ref.json cache/reference.json` reproduces the table
+exactly; the T and B values equal `cache/photo_signals.json`. Training: 1,817
+steps, final loss 1.932 train / 1.894 validation (flat, no overfitting).
+
+TPR@5%FPR on known, photographer / web photo: -L_img 0.208 / 0.137, ref_img 0.278
+/ 0.129, ratio 0.333 / 0.145, LR on L_img + all new features 0.350 / 0.135, top-k
+differences and gain_ref below the baseline. For single features "10/10 seeds" is
+one number repeated, not ten wins.
+
+1. R fails its sanity check for photographers: L_R 5.235 is above L_base 5.034, so
+   the COCO connector makes B worse than no image on their 70-token captions. For
+   web photos R uses the image (L_R 4.882, gray 5.278, L_base 5.166).
+2. So the photographer gain does not come from R seeing the photo. Controls run
+   ad hoc from the same cache (not rows of photo_eval.py), as TPR@5% and AUC:
+
+   | score | photographer | web photo |
+   |---|---|---|
+   | -L_img | 0.208, 0.740 | 0.137, 0.574 |
+   | -L_img / L_R | 0.333, 0.825 | 0.145, 0.610 |
+   | -L_img / L_base (text only, no R) | 0.278, 0.835 | 0.141, 0.593 |
+   | -L_img / L_R_gray | 0.361, 0.840 | 0.110, 0.607 |
+
+   Dividing by any text difficulty helps. R against B: AUC -0.010 [-0.043, +0.021]
+   photographer, +0.017 [-0.008, +0.043] web (95% bootstrap over sources).
+3. Size of the gain of L_img / L_R over L_img, same bootstrap: photographer AUC
+   +0.085 [+0.034, +0.132], TPR +0.125 [-0.042, +0.208]; web AUC +0.036 [-0.000,
+   +0.072], TPR +0.008 [-0.031, +0.063]. Only the photographer AUC is clear. It
+   comes from separating photographers: inside the 12 member photographers the AUC
+   falls from 0.689 to 0.656.
+4. Test check without labels: share of test photos above the known-nonmember 95th
+   percentile, for the 12 known-member photographers (estimated ~100% members):
+   L_img 29.2% -> ratio 31.5%, about 4 of 168 photos; for the 8 big clean ones
+   4.5% -> 0.0%. So most of the +12.5 points on known is not visible on test.
+5. Pooled TPR on known (text OOF, midrank, 10 fold seeds): 0.481 with L_img, 0.492
+   with the ratio for photographers, 0.494 for both photo categories, 0.487 with
+   L_img / L_base for photographers. The forum zlib gain was of similar size on
+   known and did not show on test.
+6. Welch test of ref_img: no photographer is significant after Bonferroni; raw
+   p < 0.05 for 1/12 positive and 2/8 negative controls. No use for finding
+   member photographers.
+
+An image-aware reference has not been tested fairly for photographers; that needs
+public data with long captions.
+
+### run_007 (2026-12-04, uploaded: 0.662, adopted)
+
+`outputs/run_007/scores.csv` = run_005 with both photo categories scored by
+-L_img / L_R instead of -L_img, as midranks among the known nonmembers' ratios.
+Text scores are identical to run_005. The ratio was chosen because it was the only
+row of the table above the baseline in both categories for every fold seed. SHA256
+`32a5345910c5fc481a651f5c262e947e21e38c6dcd2a04983594c9ec4a031e9b`; calibrator
+`f6de7d701eda95157dfa487ed06515c46d030294365e7102df49e8b0cf31f279`.
+Photos above the known-nonmember 95th percentile, run_005 -> run_007: photographer
+83 -> 79 of 840 (40 shared), web photo 69 -> 76 of 890 (43 shared). So about half of
+the top photos change while their number stays the same.
+
+Test: **0.662** (run_005: 0.654), about the +1.3 points expected from known. A
+difference of 0.008 is small enough that part of it may be luck.
+
+`run.py` computes R's loss itself since 2026-12-04: after the target's photos are
+scored it loads `model/reference.pt` into the connector and pairs it with the base
+LLM. Checked end to end on 20 test records on Apple MPS (16 photos, 4 texts):
+texts equal the uploaded scores, photos differ by at most 0.006 (device noise and
+token-head chunking). A full `run.py` pass was not repeated. `model/reference.pt` is
+not in git; SHA256 `f263ee725dc923f00b3c7bf24c0b3f795d6fd683e61245b903ce0da0d6feb882`.
 
 ## Maintenance
 

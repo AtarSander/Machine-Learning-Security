@@ -21,7 +21,7 @@ def calibrated(rows: List[Dict], bundle: Dict) -> List[Dict]:
                 ) @ np.array(group["coefficient"]) + group["intercept"]
                 values = 1 / (1 + np.exp(-logits))
             else:
-                values = [-r["nll"] for r in selected]
+                values = [-r["nll"] / r["reference_nll"] for r in selected]
             reference = np.asarray(group["nonmember_scores"], dtype=np.float64)
             ranks = (
                 np.searchsorted(reference, values, side="left")

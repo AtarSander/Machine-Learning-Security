@@ -24,7 +24,8 @@ def extract_features(rows: List[Dict], cfg: DictConfig) -> List[Dict]:
         .to(cfg.device)
     )
     model.llm.set_attn_implementation("eager")
-    photos = photo_features(model, [r for r in rows if r["kind"] == "photo"], cfg)
+    photo_rows = [r for r in rows if r["kind"] == "photo"]
+    photos = photo_features(model, photo_rows, cfg)
     texts = [r for r in rows if r["kind"] == "text"]
     base_tok = AutoTokenizer.from_pretrained(
         cfg.base_dir, local_files_only=True, trust_remote_code=False
@@ -35,6 +36,7 @@ def extract_features(rows: List[Dict], cfg: DictConfig) -> List[Dict]:
         text_example(model.tok, r["text"], max_len=cfg.text_max_len)[0] for r in texts
     ]
     target = text_features(model.llm, tokens, cfg, target=True)
+    vision, connector, tok = model.vision, model.connector, model.tok
     del model
     gc.collect()
     if torch.cuda.is_available():
@@ -52,6 +54,11 @@ def extract_features(rows: List[Dict], cfg: DictConfig) -> List[Dict]:
         .requires_grad_(False)
     )
     reference = text_features(base, tokens, cfg, target=False)
+    if photos:  # R = the target's vision encoder + the connector from train_reference.py + the base LLM
+        connector.load_state_dict(torch.load(cfg.reference_path, map_location=cfg.device))
+        r = BUMASMini(base, vision, connector, tok)
+        for photo, ref in zip(photos, photo_features(r, photo_rows, cfg)):
+            photo["reference_nll"] = ref["nll"]
     return join_text(texts, target, reference) + photos
 
 
