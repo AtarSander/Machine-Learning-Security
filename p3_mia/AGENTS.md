@@ -11,9 +11,10 @@ No platform submission or new compute is implied by editing this folder.
 
 ## File layout and pipeline (2026-12-03)
 
-Status: the solution is run_007, **0.662** on test (2026-12-04), best so far. It is
-run_005 (0.654) with photos scored against a reference model R after Watson et al.
-2022. Not pursued: run_006 and every source-based photo trick.
+Status: the solution is run_008, **0.754** on test (2026-12-04), best so far. It is
+run_007 (0.662) plus evidence shared within a source, see "Evidence shared within a
+source". run_007 is run_005 (0.654) with photos scored against a reference model R after
+Watson et al. 2022. Not pursued: run_006 and tricks that use the known labels of a source.
 
 Submission, from scratch on a GPU: `run.py` (with `config.yaml`) ->
 `features.py`, `mink.py` -> `calibration.py` with `calibrator.json` -> `scores.csv`.
@@ -22,9 +23,10 @@ It needs R's connector, `model/reference.pt` (`reference_path` in the config).
 
 Submission, from the caches on a CPU: `photo_signals.py cache/photo_ref.json
 --reference model/reference.pt` and `text_cache.py` fill the caches;
-`fit_calibrator.py` refits the forum model and the photo nonmember scores in
+`fit_calibrator.py` refits the forum model and all nonmember scores in
 `calibrator.json`; `score_cached.py OUT` writes `OUT/scores.csv`. This reproduces
-the uploaded run_007 byte-for-byte. run_005 is reproduced by commit 5ea122a.
+run_008 byte-for-byte. Commit cabf090 reproduces run_007, commit 5ea122a run_005.
+Score the whole test file at once: a record's score depends on its source's others.
 `cache/photo_signals.json` (T and B only) is no longer read.
 
 R: `train_reference.py` -> `results/reference.pt` (copied to `model/`), then
@@ -61,11 +63,12 @@ R: `train_reference.py` -> `results/reference.pt` (copied to `model/`), then
   photo. Every
   category maps raw scores to its known-nonmember empirical midrank:
   (count_less + 0.5*count_equal)/N, which produces ties (about 1,680 distinct
-  test scores); these are not membership probabilities. No source information.
-- `fit_calibrator.py`: refits the forum model with `zlib_ratio` from the caches
-  (`nonmember_scores` = its probabilities on known forum nonmembers, as for the
-  team's models) and sets the photo `nonmember_scores` to the known nonmembers'
-  -L_img / L_R. `score_cached.py OUT` writes a submission from the caches. The
+  test scores); these are not membership probabilities. Since run_008 the raw score is
+  `calibration.evidence`: the average of the record's own value (text: logit of the
+  model; photo: -L_img / L_R) and the mean over its source's scored records.
+- `fit_calibrator.py`: refits the forum model with `zlib_ratio` from the caches and
+  sets every category's `nonmember_scores` to `calibration.evidence` of its known
+  nonmembers. `score_cached.py OUT` writes a submission from the caches. The
   run_006 option (`flagged_sources`
   in the calibrator, `--flag-photographers`) was removed on 2026-12-03; its code
   is in commit 7b9cc23.
@@ -87,7 +90,8 @@ Test scores so far: schema 1 0.654; run_002 (schema 2) 0.414; run_003
 baseline on the private part, same as schema 1: the forum zlib gain seen on
 known (+0.028 forum TPR, about +0.5-1 pooled) is not visible on test.
 run_007 (photos by -L_img / L_R) **0.662**, beats the baseline on the private part:
-best scored submission and the checked-in calibrator, see "run_007" below.
+see "run_007" below. run_008 (evidence shared within a source) **0.754**, beats the
+baseline on the private part: best scored submission and the checked-in calibrator.
 Previous best (2026-12-02): `outputs/run_005/scores.csv` = schema 1 + forum zlib, SHA256
 `6aa92815faa1c34df32d5eb3dfef217e6333ba7e905f9941b823b0a5fa921a60`; calibrator
 SHA256 `438440894dfb6aaf0ebe267f5a264bcf57287da2dbfcdf65c3fc53d677186af0`.
@@ -544,6 +548,63 @@ LLM. Checked end to end on 20 test records on Apple MPS (16 photos, 4 texts):
 texts equal the uploaded scores, photos differ by at most 0.006 (device noise and
 token-head chunking). A full `run.py` pass was not repeated. `model/reference.pt` is
 not in git; SHA256 `f263ee725dc923f00b3c7bf24c0b3f795d6fd683e61245b903ce0da0d6feb882`.
+
+## Evidence shared within a source (2026-12-04, run_008, uploaded: 0.754, adopted)
+
+Rule, one formula for all six categories: value = (own value + mean value of the
+source's scored records) / 2, then the midrank among known nonmembers treated the same
+way. It uses no labels of test sources and no known label of a source. Forum posts and
+web photos have one record per source, so their scores are those of run_007. All
+numbers below come from one-off scripts on the caches.
+
+Why: on test the text sources are all or nothing. Records above the known-nonmember
+95th percentile: 40 of 60 writers have 0 of 14, 20 have 6-14; 40 research groups 0-1, 20
+have 9-14; 26 of 40 podcasts 0, 14 have 6-8 of 8. In all three types these are the
+sources with known members plus 8 / 8 / 6 small ones, whose known nonmembers already
+looked member-like (AUC 0.98-1.00). run_007 ranked each record alone and left 54 of
+these 672 records below the pooled cut-off.
+
+Member share inside these sources, from known rates and without test labels: writer 1.11
+[1.02, 1.19], research group 0.97 [0.91, 1.04], podcast 0.98 [0.93, 1.03]. For the 12
+photographers with known members, from means of two signals: 0.95 [0.61, 1.42] and 1.04
+[0.72, 1.61], so consistent with the same design but uncertain.
+
+1. Simulation with real labels: member sources contain only their members, half of the
+   clean sources are the reference, weights as on test (280 photographer members
+   assumed). Pooled TPR@5% 0.637 -> 0.676 with texts only, -> 0.707 with photographers.
+2. Photographers on the real test file, records above midrank 0.95: the 12 with known
+   members 31% -> 52%, the 8 big ones without 0% -> 0%; AUC between them 0.879 -> 0.964.
+3. Weight of the source mean. Simulated TPR change against run_007 when member sources
+   also hold nonmembers:
+
+   | nonmembers in a member source | own + source mean, equal | source mean x3 | source mean only |
+   |---|---|---|---|
+   | none | +0.065 | +0.089 | +0.085 |
+   | 14% | +0.010 | -0.014 | -0.039 |
+   | 25% | -0.019 | -0.075 | -0.254 |
+   | 57% (as on known) | -0.099 | -0.346 | -0.497 |
+
+   Only the equal average survives some impurity, so it was chosen. Taking the maximum of
+   the own midrank and the median of the source's others gives +0.078 / -0.019 / -0.079 /
+   -0.068.
+4. Known cannot confirm the rule: its member sources are mixed (6 members of 14), and the
+   pooled TPR there falls from 0.494 to 0.450. `photo_eval.py` is per record and
+   unaffected. This differs from run_002, which moved known per-source labels to test.
+
+`outputs/run_008/scores.csv`, SHA256 `37b19f8ca1b4357504e0192fb85724c1ecbb18d84baaf2cf9644120b132e9e30`;
+calibrator `912a3385f52aa88d8a5f9838dd6f4b033a50aa18acf2df96469613de43e91547`. `run.py` was checked
+end to end on 42 test records (whole sources, Apple MPS): texts equal, photos within
+0.006.
+
+Test: **0.754** (run_007: 0.662), +0.092 against a simulated +0.065 for pure member
+sources and +0.010 with 14% nonmembers in them. So the test sources are close to pure,
+and more weight on the source mean (point 3) may gain further; not tried on test.
+
+Cached feature tweaks are close to exhausted. Photos: averaging the three references,
+token thirds, clipped token differences and logistic regressions give 0.15-0.36
+photographer / 0.00-0.14 web against 0.333 / 0.145 for L_img / L_R, none better in both.
+Texts: a loss ratio, length interactions and zlib for the other categories change the TPR
+by -0.021 to +0.004.
 
 ## Maintenance
 

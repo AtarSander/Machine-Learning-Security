@@ -69,6 +69,7 @@ def photo_features(model: Any, rows: List[Dict], cfg: Any) -> List[Dict]:
                 id=row["id"],
                 kind="photo",
                 source_type=row["source_type"],
+                source=row["source"],
                 nll=nll,
                 caption_tokens=count,
             )
@@ -124,6 +125,7 @@ def join_text(rows: List[Dict], target: List[Dict], base: List[Dict]) -> List[Di
             id=r["id"],
             kind="text",
             source_type=r["source_type"],
+            source=r["source"],
             ref=b["mean_nll"] - t["mean_nll"],
             minkpp_70=t["minkpp_70"],
             log1p_used_tokens=math.log1p(t["used_tokens"]),

@@ -16,7 +16,8 @@ Provide the original task data under `data_dir` (default: current directory):
 The supplied `model/openbumas.py` is unchanged.
 
 The included `calibrator.json` was fitted on all available known records
-(`fit_calibrator.py` refits the forum model with a zlib-ratio feature and sets the
-photo scores: target caption loss / reference caption loss).
+(`fit_calibrator.py` refits the forum model with a zlib-ratio feature; photos are
+scored by target caption loss / reference caption loss). A record's score also uses
+the other records of its `source`, so score the whole `test.jsonl` in one run.
 The command writes `scores.csv` and extracted `features.json` to `outputs/run_001`.
 Use a new `output_dir` for each run. No training or platform upload is performed.
