@@ -1,0 +1,19 @@
+data_dir: ../p3_mia
+base_dir: ${data_dir}/data/Qwen3-0.6B-Base
+reference_path: ${data_dir}/model/reference.pt
+device: cuda:0
+output: scores.csv
+cached: false
+cache:
+  text: cache/text_features.json
+  photos: cache/photo_ref.json
+  views: cache/photo_signals.json
+  forum: cache/ez.json
+defaults:
+  - _self_
+  - override hydra/job_logging: disabled
+  - override hydra/hydra_logging: disabled
+hydra:
+  run:
+    dir: .
+  output_subdir: null
