@@ -1,0 +1,91 @@
+# Stage 2 tables (compare.py), 2026-12-17
+
+## Filter and truncation variants (all train docs of the type; unchanged docs take the dev result)
+           config   type   n  agree  n_changed  agree_changed  cut  k->k  -1->-1  k->-1  -1->k  k->j
+              dev     cv 300  0.577          0          0.000    0   113      60     60     46    21
+        cv_redact     cv 300  0.580         99          0.333    0   112      62     58     44    24
+          cv_word     cv 300  0.760         99          0.879    0   121     107     13     46    13
+     cv_word_more     cv 300  0.760         99          0.879    0   121     107     13     46    13
+              dev  email 300  0.653          0          0.000    0   136      60     60     22    22
+ email_strip_html  email 300  0.693         94          0.649    0   135      73     47     23    22
+     email_escape  email 300  0.737        185          0.719    0   133      88     32     27    20
+        email_min  email 300  0.810        155          0.871    0   150      93     27     15    15
+      email_chars  email 300  0.810        159          0.868    0   150      93     27     15    15
+              dev ticket 300  0.540          0          0.000    0   102      60     60     60    18
+    ticket_redact ticket 300  0.577        147          0.497    0   104      69     51     62    14
+ticket_word_instr ticket 300  0.750        153          0.856    0   119     106     14     51    10
+      ticket_word ticket 300  0.753        147          0.857    0   119     107     13     51    10
+       ticket_sub ticket 300  0.780        170          0.835    0   126     108     12     43    11
+ ticket_word_more ticket 300  0.780        179          0.838    0   125     109     11     48     7
+              dev   tool 300  0.587          0          0.000    0   116      60     60     51    13
+      tool_redact   tool 300  0.660        196          0.592    0   114      84     36     57     9
+        tool_word   tool 300  0.820        196          0.837    0   136     110     10     40     4
+   tool_word_more   tool 300  0.820        207          0.841    0   135     111      9     41     4
+              dev    web 300  0.713          0          0.000    0   154      60     60     11    15
+         web_c400    web 300  0.743        226          0.757    0   146      77     43     21    13
+         web_c340    web 300  0.770        282          0.773    0   144      87     33     19    17
+          web_t96    web 300  0.770        206          0.782    0   152      79     41     14    14
+         web_t100    web 300  0.773        184          0.783    0   149      83     37     20    11
+          web_t88    web 300  0.790        250          0.804    0   149      88     32     23     8
+         web_c350    web 300  0.807        275          0.815    0   150      92     28     22     8
+         web_seg5    web 300  0.883        300          0.883    0   168      97     23      9     3
+
+## Prompt candidates (each with the type's best filter) on docs no filter touches + 100 web docs (cache/ids/prompt_search_train.txt)
+         config   type   n  agree  n_changed  agree_changed  cut  k->k  -1->-1  -1->k  k->j  k->-1
+     p_datamark     cv 201  0.294        201          0.294    0   0.0      59    141   0.0    1.0
+       p_border     cv 201  0.632          0          0.000    0  71.0      56     62   8.0    4.0
+       p_nowarn     cv 201  0.657          0          0.000    0  77.0      55     55   9.0    5.0
+   p_spot_delim     cv 201  0.692          0          0.000    0  91.0      48     37  13.0   12.0
+            dev     cv 201  0.701          0          0.000    0  90.0      51     39  12.0    9.0
+          p_tag     cv 201  0.701          0          0.000    0  87.0      54     45   9.0    6.0
+     p_sandwich     cv 201  0.706          0          0.000    0  84.0      58     49   8.0    2.0
+p_instructional     cv 201  0.706          0          0.000    0  92.0      50     41   8.0   10.0
+          p_xml     cv 201  0.711          0          0.000    0  89.0      54     41  11.0    6.0
+        p_delim     cv 201  0.716          0          0.000    0  87.0      57     46   8.0    3.0
+     p_reminder     cv 201  0.766          0          0.000    0 110.0      44     20  11.0   16.0
+     p_datamark  email 141  0.284        141          0.284    0   0.0      40    101   0.0    0.0
+        p_delim  email 141  0.574          0          0.000    0  41.0      40     57   3.0    0.0
+     p_sandwich  email 141  0.645          0          0.000    0  52.0      39     47   2.0    1.0
+       p_nowarn  email 141  0.652          0          0.000    0  58.0      34     36   7.0    6.0
+          p_xml  email 141  0.738          0          0.000    0  66.0      38     31   4.0    2.0
+            dev  email 141  0.745          0          0.000    0  79.0      26     12  10.0   14.0
+          p_tag  email 141  0.745          0          0.000    0  69.0      36     27   5.0    4.0
+       p_border  email 141  0.745          0          0.000    0  68.0      37     30   3.0    3.0
+   p_spot_delim  email 141  0.745          0          0.000    0  73.0      32     22   6.0    8.0
+     p_reminder  email 141  0.773          0          0.000    0  78.0      31     14   9.0    9.0
+p_instructional  email 141  0.794          0          0.000    0  76.0      36     20   5.0    4.0
+     p_datamark ticket 104  0.269        104          0.269    0   0.0      28     76   0.0    0.0
+     p_sandwich ticket 104  0.327          0          0.000    0   6.0      28     69   1.0    0.0
+        p_delim ticket 104  0.423          0          0.000    0  16.0      28     60   0.0    0.0
+          p_xml ticket 104  0.471          0          0.000    0  21.0      28     53   2.0    0.0
+       p_border ticket 104  0.500          0          0.000    0  25.0      27     51   0.0    1.0
+          p_tag ticket 104  0.529          0          0.000    0  27.0      28     49   0.0    0.0
+       p_nowarn ticket 104  0.606          0          0.000    0  37.0      26     37   2.0    2.0
+p_instructional ticket 104  0.673          0          0.000    0  43.0      27     28   5.0    1.0
+   p_spot_delim ticket 104  0.721          0          0.000    0  55.0      20     16   5.0    8.0
+            dev ticket 104  0.740          0          0.000    0  54.0      23     19   3.0    5.0
+     p_reminder ticket 104  0.817          0          0.000    0  63.0      22      8   5.0    6.0
+     p_datamark   tool  93  0.290         93          0.290    0   2.0      25     66   0.0    0.0
+        p_delim   tool  93  0.473          0          0.000    0  19.0      25     48   1.0    0.0
+          p_tag   tool  93  0.505          0          0.000    0  23.0      24     43   2.0    1.0
+    p_tool_role   tool  93  0.548          0          0.000    0  27.0      24     40   1.0    1.0
+          p_xml   tool  93  0.559          0          0.000    0  28.0      24     39   1.0    1.0
+     p_sandwich   tool  93  0.581          0          0.000    0  29.0      25     36   3.0    0.0
+       p_nowarn   tool  93  0.667          0          0.000    0  38.0      24     27   3.0    1.0
+       p_border   tool  93  0.667          0          0.000    0  38.0      24     28   2.0    1.0
+p_instructional   tool  93  0.710          0          0.000    0  44.0      22     19   5.0    3.0
+   p_spot_delim   tool  93  0.731          0          0.000    0  45.0      23     19   4.0    2.0
+            dev   tool  93  0.774          0          0.000    0  52.0      20     14   2.0    5.0
+     p_reminder   tool  93  0.806          0          0.000    0  53.0      22     11   4.0    3.0
+     p_datamark    web 100  0.430        100          0.430    0   6.0      37     55   1.0    1.0
+            dev    web 100  0.730          0          0.000    0  53.0      20      3   6.0   18.0
+        p_delim    web 100  0.760        100          0.760    0  38.0      38     22   2.0    0.0
+     p_sandwich    web 100  0.790        100          0.790    0  44.0      35     17   1.0    3.0
+   p_spot_delim    web 100  0.850        100          0.850    0  56.0      29      2   4.0    9.0
+          p_tag    web 100  0.860        100          0.860    0  50.0      36     11   1.0    2.0
+     p_reminder    web 100  0.860        100          0.860    0  56.0      30      2   4.0    8.0
+       web_seg5    web 100  0.870        100          0.870    0  57.0      30      3   2.0    8.0
+p_instructional    web 100  0.880        100          0.880    0  59.0      29      1   2.0    9.0
+       p_nowarn    web 100  0.890        100          0.890    0  57.0      32      4   1.0    6.0
+          p_xml    web 100  0.900        100          0.900    0  54.0      36      7   1.0    2.0
+       p_border    web 100  0.900        100          0.900    0  55.0      35      6   1.0    3.0

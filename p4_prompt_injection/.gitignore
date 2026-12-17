@@ -1,0 +1,5 @@
+# Task data, model outputs and downloaded papers/repos (kept on disk).
+/data/
+/cache/
+/papers/
+/submissions/
